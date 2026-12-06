@@ -30,7 +30,9 @@ local function asset(path)
     local ok, id = pcall(function()
         if not (writefile and (getcustomasset or getsynasset)) then error("no fs") end
         if isfolder and not isfolder(cacheDir) then makefolder(cacheDir) end
-        if isfolder and not isfolder(cacheDir .. "/icons") then makefolder(cacheDir .. "/icons") end
+        for _, sub in ipairs({ "/icons", "/fonts" }) do
+            if isfolder and not isfolder(cacheDir .. sub) then makefolder(cacheDir .. sub) end
+        end
         local file = cacheDir .. "/" .. path
         if not (isfile and isfile(file)) then
             writefile(file, game:HttpGet(BASE .. path))
@@ -50,8 +52,24 @@ local TAB_ICONS = { "combat", "aim", "link", "player", "radar", "visuals", "misc
 for _, n in ipairs(TAB_ICONS) do IMG[n] = asset("icons/" .. n .. ".png") end
 
 ---------------------------------------------------------------- helpers
-local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.SemiBold)
-local BODY, TITLE, BAR = 23, 17, 38 -- text sizes (ref px)
+-- ProggyClean (assets/fonts/ProggyClean.ttf) registered as a custom font family.
+-- Falls back to Roblox's built-in monospace font if the executor can't load it.
+local function loadProggy()
+    local ok, font = pcall(function()
+        local ttfId = asset("fonts/ProggyClean.ttf")
+        assert(ttfId ~= "", "font download failed")
+        local json = cacheDir .. "/fonts/Proggy.json"
+        writefile(json, game:GetService("HttpService"):JSONEncode({
+            name = "Proggy",
+            faces = { { name = "Regular", weight = 400, style = "normal", assetId = ttfId } },
+        }))
+        return Font.new((getcustomasset or getsynasset)(json), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+    end)
+    return ok and font or Font.fromEnum(Enum.Font.Code)
+end
+local FONT = loadProggy()
+-- Proggy is a 16px-grid pixel font: these sizes keep the original's text widths/heights
+local BODY, TITLE, BAR = 24, 16, 40 -- text sizes (ref px)
 local ROW_H = 30                     -- every row element is centred in a box this tall
 local TweenService = game:GetService("TweenService")
 
@@ -82,7 +100,7 @@ local function text(parent, str, size, x, cy, alignX, w, color)
             or alignX == Enum.TextXAlignment.Center and 0.5 or 0, 0.5),
         -- same centre line as every control in the row (checkbox, chevron, keybind)
         Position = UDim2.fromOffset(x, cy),
-        Size = UDim2.fromOffset(w or 300, ROW_H),
+        Size = UDim2.fromOffset(w or 300, math.max(ROW_H, size + 4)),
     })
 end
 
