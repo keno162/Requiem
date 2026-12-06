@@ -52,6 +52,7 @@ for _, n in ipairs(TAB_ICONS) do IMG[n] = asset("icons/" .. n .. ".png") end
 ---------------------------------------------------------------- helpers
 local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.SemiBold)
 local BODY, TITLE, BAR = 23, 17, 38 -- text sizes (ref px)
+local ROW_H = 30                     -- every row element is centred in a box this tall
 local TweenService = game:GetService("TweenService")
 
 local function new(class, props, children)
@@ -76,10 +77,12 @@ local function text(parent, str, size, x, cy, alignX, w, color)
         TextSize = size,
         TextColor3 = color or rgb(255),
         TextXAlignment = alignX or Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
         AnchorPoint = Vector2.new(alignX == Enum.TextXAlignment.Right and 1
             or alignX == Enum.TextXAlignment.Center and 0.5 or 0, 0.5),
-        Position = UDim2.fromOffset(x, cy + 1),
-        Size = UDim2.fromOffset(w or 300, size + 4),
+        -- same centre line as every control in the row (checkbox, chevron, keybind)
+        Position = UDim2.fromOffset(x, cy),
+        Size = UDim2.fromOffset(w or 300, ROW_H),
     })
 end
 
@@ -300,7 +303,7 @@ end
 
 local function checkbox(p, x, cy, state, cb)
     local box = new("ImageButton", {
-        Parent = p, Position = UDim2.fromOffset(x, cy - 11), Size = UDim2.fromOffset(22, 22),
+        Parent = p, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(x, cy), Size = UDim2.fromOffset(22, 22),
         BackgroundColor3 = rgb(11), BorderSizePixel = 0, AutoButtonColor = false,
         Image = state and IMG.check or "", ImageTransparency = 0,
     }, { corner(4) })
@@ -411,21 +414,103 @@ local function valueSlider(p, labelCy, label, valueText, frac, min, max, fmt)
     end)
 end
 
-local function dropdown(p, cy, options, idx)
+local openDropdown -- only one list open at a time
+local DROP = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+
+local function dropdown(p, cy, options, idx, onChange)
+    local OPT_H, X, Wd = 34, 11, 333
     local lbl = text(p, options[idx], BODY, 21, cy)
-    new("ImageLabel", {
+    local chev = new("ImageLabel", {
         Parent = p, BackgroundTransparency = 1, Image = IMG.chevron,
-        Position = UDim2.fromOffset(316, cy - 8), Size = UDim2.fromOffset(19, 15),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(325.5, cy), Size = UDim2.fromOffset(19, 15),
     })
     local btn = new("TextButton", {
-        Parent = p, BackgroundTransparency = 1, Text = "",
-        Position = UDim2.fromOffset(11, cy - 15), Size = UDim2.fromOffset(333, 30),
+        Parent = p, BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(X, cy), Size = UDim2.fromOffset(Wd, ROW_H),
     })
-    btn.MouseButton1Click:Connect(function()
-        idx = idx % #options + 1
-        lbl.Text = options[idx]
+
+    -- the actual list, drops down under the header and floats over the rows below
+    local list = new("Frame", {
+        Parent = p, ZIndex = 20, ClipsDescendants = true, Visible = false,
+        Position = UDim2.fromOffset(X, cy + ROW_H / 2 + 2), Size = UDim2.fromOffset(Wd, 0),
+        BackgroundColor3 = rgb(20), BorderSizePixel = 0,
+    }, { corner(6), new("UIStroke", { Color = rgb(34), Thickness = 2 }) })
+
+    local optLabels = {}
+    local api = {}
+    api.hitAreas = { list, btn }
+    local isOpen = false
+
+    local function refresh()
+        for i, l in ipairs(optLabels) do
+            l.TextColor3 = i == idx and rgb(255) or rgb(150)
+        end
+    end
+
+    function api.close()
+        if not isOpen then return end
+        isOpen = false
+        if openDropdown == api then openDropdown = nil end
+        tween(chev, DROP, { Rotation = 0 })
+        tween(list, DROP, { Size = UDim2.fromOffset(Wd, 0) }).Completed:Connect(function()
+            if not isOpen then list.Visible = false end
+        end)
+    end
+    function api.open()
+        if openDropdown and openDropdown ~= api then openDropdown.close() end
+        openDropdown = api
+        isOpen = true
+        list.Visible = true
+        refresh()
+        tween(chev, DROP, { Rotation = 180 })
+        tween(list, DROP, { Size = UDim2.fromOffset(Wd, #options * OPT_H + 8) })
+    end
+
+    for i, opt in ipairs(options) do
+        local row = new("TextButton", {
+            Parent = list, ZIndex = 21, AutoButtonColor = false, Text = "",
+            Position = UDim2.fromOffset(4, 4 + (i - 1) * OPT_H), Size = UDim2.fromOffset(Wd - 8, OPT_H),
+            BackgroundColor3 = rgb(32), BackgroundTransparency = 1, BorderSizePixel = 0,
+        }, { corner(4) })
+        local l = text(row, opt, BODY, 10, OPT_H / 2, nil, Wd - 28)
+        l.ZIndex = 22
+        optLabels[i] = l
+        row.MouseEnter:Connect(function() tween(row, FADE, { BackgroundTransparency = 0 }) end)
+        row.MouseLeave:Connect(function() tween(row, FADE, { BackgroundTransparency = 1 }) end)
+        row.Activated:Connect(function()
+            idx = i
+            lbl.Text = opt
+            refresh()
+            api.close()
+            if onChange then onChange(opt) end
+        end)
+    end
+
+    btn.Activated:Connect(function()
+        if isOpen then api.close() else api.open() end
     end)
+    return api
 end
+
+-- tapping anywhere outside an open list closes it
+UserInputService.InputBegan:Connect(function(i)
+    if not openDropdown then return end
+    if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+    local dd = openDropdown
+    task.defer(function() -- let the list's own buttons handle the tap first
+        if openDropdown == dd then
+            -- input coords exclude the top bar inset; our ScreenGui ignores it
+            local pos = Vector2.new(i.Position.X, i.Position.Y) + Vector2.new(0, game:GetService("GuiService"):GetGuiInset().Y)
+            local hit = false
+            for _, g in ipairs(dd.hitAreas) do
+                local a, z = g.AbsolutePosition, g.AbsoluteSize
+                if pos.X >= a.X and pos.X <= a.X + z.X and pos.Y >= a.Y and pos.Y <= a.Y + z.Y then hit = true break end
+            end
+            if not hit then dd.close() end
+        end
+    end)
+end)
 
 ---------------------------------------------------------------- combat page
 local combat = pages[1]
