@@ -1,5 +1,5 @@
 --[[
-    Requiem UI — 1:1 recreation of the menu from the reference screenshot.
+    Rex.private UI — 1:1 recreation of the menu from the reference screenshot.
 
     Every number in this file is in SCREENSHOT PIXELS, measured from a
     2556x1179 (@3x) capture. A UIScale on each root element converts them,
@@ -25,7 +25,7 @@ local CoreGui          = game:GetService("CoreGui")
 local REF_W, REF_H = 2556, 1179
 
 ---------------------------------------------------------------- assets
-local cacheDir = "requiem_assets"
+local cacheDir = "requiem_assets_v2" -- bump when assets change so old cached files are not reused
 local function asset(path)
     local ok, id = pcall(function()
         if not (writefile and (getcustomasset or getsynasset)) then error("no fs") end
@@ -160,7 +160,7 @@ new("ImageLabel", {
     Parent = bar, BackgroundTransparency = 1, Image = IMG.logo,
     Position = UDim2.fromOffset(11, 18), Size = UDim2.fromOffset(71, 45),
 })
-local barText = text(bar, "Elisium | V3 | Delta | 27 ms | 60 FPS", BAR, 91, 39, nil, 0)
+local barText = text(bar, "Rex.private | V3 | Delta | 27 ms | 60 FPS", BAR, 91, 39, nil, 0)
 barText.AutomaticSize = Enum.AutomaticSize.X
 barText.TextWrapped = false
 local barScale = bar:FindFirstChildOfClass("UIScale")
@@ -183,7 +183,7 @@ do -- live ping / fps
             frames, last = 0, now
             local ping = 0
             pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)
-            barText.Text = ("Elisium | V3 | Delta | %d ms | %d FPS"):format(ping, fps)
+            barText.Text = ("Rex.private | V3 | Delta | %d ms | %d FPS"):format(ping, fps)
         end
     end)
 end
@@ -542,67 +542,10 @@ UserInputService.InputBegan:Connect(function(i)
     end)
 end)
 
----------------------------------------------------------------- combat page
-local combat = pages[1]
+---------------------------------------------------------------- pages
+-- all tabs are empty for now; build sections with panel()/title()/featureRow()/
+-- checkbox()/valueSlider()/dropdown() on pages[n]
 local deg = utf8.char(176)
-
--- left column
-do
-    local p = panel(combat, LEFT_X, 0, 72)          -- silent aim / aimbot
-    title(p, "silent aim", 83, 13)
-    title(p, "aimbot", 241, 13, rgb(183))
-    featureRow(p, 51, nil, "silent aim")
-end
-do
-    local p = panel(combat, LEFT_X, 83, 69)         -- triggerbot
-    title(p, "triggerbot", 164, 13)
-    featureRow(p, 48, nil, "triggerbot")
-end
-do
-    local p = panel(combat, LEFT_X, 162, 69)        -- flickbot
-    title(p, "flickbot", 164, 13)
-    featureRow(p, 47, "enabled", "flickbot")
-end
-
--- right column
-do
-    local p = panel(combat, RIGHT_X, 0, 69)         -- auto katana block
-    title(p, "auto katana block", 165, 13)
-    checkbox(p, 10, 47, false, "auto katana block")
-    text(p, "enable", BODY, 43, 47)
-end
-do
-    local p = panel(combat, RIGHT_X, 78, 69)        -- ragebot
-    title(p, "ragebot", 165, 13)
-    featureRow(p, 47, nil, "ragebot")
-end
-do
-    local p = panel(combat, RIGHT_X, 157, 75)       -- translocate
-    title(p, "translocate", 163, 13)
-    featureRow(p, 53, nil, "translocate")
-end
-do
-    local p = panel(combat, RIGHT_X, 241, 485)      -- anti aim
-    title(p, "anti aim", 164, 13)
-    checkbox(p, 11, 47, true, "anti aim")
-    text(p, "enable", BODY, 43, 47)
-
-    text(p, "pitch", BODY, 11, 77)
-    dropdown(p, 109, { "jitter", "up", "down", "zero", "random" }, 1)
-    valueSlider(p, 147, "pitch offset", "0", 0.432, -89, 89,
-        function(v) return tostring(math.floor(v + 0.5)) end)
-    valueSlider(p, 202, "pitch angle", "0" .. deg, 0.574, -180, 180,
-        function(v) return math.floor(v + 0.5) .. deg end)
-
-    text(p, "yaw", BODY, 11, 257)
-    dropdown(p, 289, { "jitter", "spin", "backwards", "random" }, 1)
-    valueSlider(p, 327, "jitter rate", "20 Hz", 0.309, 1, 60,
-        function(v) return math.floor(v + 0.5) .. " Hz" end)
-    valueSlider(p, 382, "spin speed", "1440" .. deg .. "/s", 1, 0, 1440,
-        function(v) return math.floor(v + 0.5) .. deg .. "/s" end)
-    valueSlider(p, 437, "yaw angle", "180" .. deg, 1, 0, 180,
-        function(v) return math.floor(v + 0.5) .. deg end)
-end
 
 ---------------------------------------------------------------- mobile toggle button
 -- 112x110 @ (225,622)
