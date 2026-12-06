@@ -319,7 +319,11 @@ local function title(p, str, cx, capTop, color)
     text(p, str, TITLE, cx, capTop + 5, Enum.TextXAlignment.Center, 200, color)
 end
 
-local function checkbox(p, x, cy, state, cb)
+-- feature state, readable from other scripts: getgenv().Requiem.Flags["anti aim"] etc.
+local Flags = {}
+if getgenv then getgenv().Requiem = { Flags = Flags } end
+
+local function checkbox(p, x, cy, state, flag, cb)
     local box = new("ImageButton", {
         Parent = p, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(x, cy), Size = UDim2.fromOffset(22, 22),
         BackgroundColor3 = rgb(11), BorderSizePixel = 0, AutoButtonColor = false,
@@ -333,10 +337,18 @@ local function checkbox(p, x, cy, state, cb)
         box.Image = v and IMG.check or ""
         box.BackgroundTransparency = v and 1 or 0
         grad.Enabled = not v
+        if flag then Flags[flag] = v end
         if cb then cb(v) end
     end
     set(state)
-    box.MouseButton1Click:Connect(function() set(not state) end)
+    -- the box is only 22 ref px (~7pt on a phone), so the whole checkbox + label
+    -- area is the tap target, like the original
+    local hit = new("TextButton", {
+        Parent = p, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 5,
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(0, cy), Size = UDim2.fromOffset(180, 44),
+    })
+    hit.Activated:Connect(function() set(not state) end)
+    box.Activated:Connect(function() set(not state) end)
     return box
 end
 
@@ -361,8 +373,8 @@ local function keybind(p, rightX, cy)
 end
 
 -- simple feature row: [ ] enable ............ None
-local function featureRow(p, cy, label)
-    checkbox(p, 10, cy, false)
+local function featureRow(p, cy, label, flag)
+    checkbox(p, 10, cy, false, flag)
     text(p, label or "enable", BODY, 43, cy)
     keybind(p, 310, cy)
 end
@@ -539,40 +551,40 @@ do
     local p = panel(combat, LEFT_X, 0, 72)          -- silent aim / aimbot
     title(p, "silent aim", 83, 13)
     title(p, "aimbot", 241, 13, rgb(183))
-    featureRow(p, 51)
+    featureRow(p, 51, nil, "silent aim")
 end
 do
     local p = panel(combat, LEFT_X, 83, 69)         -- triggerbot
     title(p, "triggerbot", 164, 13)
-    featureRow(p, 48)
+    featureRow(p, 48, nil, "triggerbot")
 end
 do
     local p = panel(combat, LEFT_X, 162, 69)        -- flickbot
     title(p, "flickbot", 164, 13)
-    featureRow(p, 47, "enabled")
+    featureRow(p, 47, "enabled", "flickbot")
 end
 
 -- right column
 do
     local p = panel(combat, RIGHT_X, 0, 69)         -- auto katana block
     title(p, "auto katana block", 165, 13)
-    checkbox(p, 10, 47, false)
+    checkbox(p, 10, 47, false, "auto katana block")
     text(p, "enable", BODY, 43, 47)
 end
 do
     local p = panel(combat, RIGHT_X, 78, 69)        -- ragebot
     title(p, "ragebot", 165, 13)
-    featureRow(p, 47)
+    featureRow(p, 47, nil, "ragebot")
 end
 do
     local p = panel(combat, RIGHT_X, 157, 75)       -- translocate
     title(p, "translocate", 163, 13)
-    featureRow(p, 53)
+    featureRow(p, 53, nil, "translocate")
 end
 do
     local p = panel(combat, RIGHT_X, 241, 485)      -- anti aim
     title(p, "anti aim", 164, 13)
-    checkbox(p, 11, 47, true)
+    checkbox(p, 11, 47, true, "anti aim")
     text(p, "enable", BODY, 43, 47)
 
     text(p, "pitch", BODY, 11, 77)
