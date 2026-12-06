@@ -42,6 +42,7 @@ end
 
 local IMG = {
     logo     = asset("logo.png"),
+    logoHD   = asset("logo_hd.png"),
     check    = asset("checkbox_on.png"),
     chevron  = asset("chevron.png"),
 }
@@ -49,7 +50,9 @@ local TAB_ICONS = { "combat", "aim", "link", "player", "radar", "visuals", "misc
 for _, n in ipairs(TAB_ICONS) do IMG[n] = asset("icons/" .. n .. ".png") end
 
 ---------------------------------------------------------------- helpers
-local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Medium)
+local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.SemiBold)
+local BODY, TITLE, BAR = 23, 17, 38 -- text sizes (ref px)
+local TweenService = game:GetService("TweenService")
 
 local function new(class, props, children)
     local o = Instance.new(class)
@@ -60,7 +63,7 @@ local function new(class, props, children)
     if props and props.Parent then o.Parent = props.Parent end
     return o
 end
-local function rgb(r, g, b) return Color3.fromRGB(r, g, b or r) end
+local function rgb(r, g, b) return Color3.fromRGB(r, g or r, b or r) end
 local function corner(r) return new("UICorner", { CornerRadius = UDim.new(0, r) }) end
 
 local function text(parent, str, size, x, cy, alignX, w, color)
@@ -136,8 +139,18 @@ new("ImageLabel", {
     Parent = bar, BackgroundTransparency = 1, Image = IMG.logo,
     Position = UDim2.fromOffset(11, 18), Size = UDim2.fromOffset(71, 45),
 })
-local barText = text(bar, "Elisium | V3 | Delta | 27 ms | 60 FPS", 32, 91, 39, nil, 600)
-barText.TextColor3 = rgb(255)
+local barText = text(bar, "Elisium | V3 | Delta | 27 ms | 60 FPS", BAR, 91, 39, nil, 0)
+barText.AutomaticSize = Enum.AutomaticSize.X
+barText.TextWrapped = false
+local barScale = bar:FindFirstChildOfClass("UIScale")
+local function fitBar()
+    -- TextBounds is in real screen pixels, so undo the UIScale
+    local w = barText.TextBounds.X / math.max(barScale.Scale, 1e-3)
+    bar.Size = UDim2.fromOffset(91 + w + 32, 80)
+end
+barText:GetPropertyChangedSignal("TextBounds"):Connect(fitBar)
+barScale:GetPropertyChangedSignal("Scale"):Connect(fitBar)
+task.defer(fitBar)
 
 do -- live ping / fps
     local frames, last = 0, os.clock()
@@ -150,7 +163,6 @@ do -- live ping / fps
             local ping = 0
             pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)
             barText.Text = ("Elisium | V3 | Delta | %d ms | %d FPS"):format(ping, fps)
-            bar.Size = UDim2.fromOffset(91 + barText.TextBounds.X + 32, 80)
         end
     end)
 end
@@ -177,7 +189,10 @@ new("Frame", { -- square off the right side of the sidebar
     Parent = sidebar, Position = UDim2.fromOffset(113, 0), Size = UDim2.fromOffset(10, H),
     BackgroundColor3 = rgb(67, 62, 62), BorderSizePixel = 0,
 })
-draggable(sidebar, main)
+local dragZone = new("Frame", {
+    Parent = sidebar, BackgroundTransparency = 1, Size = UDim2.fromOffset(123, 89), ZIndex = 5,
+})
+draggable(dragZone, main)
 
 new("ImageLabel", { -- logo
     Parent = sidebar, BackgroundTransparency = 1, Image = IMG.logo,
@@ -197,33 +212,65 @@ new("Frame", { -- flat left edge against sidebar
     Parent = content, Size = UDim2.fromOffset(10, 732), BackgroundColor3 = rgb(14), BorderSizePixel = 0,
 })
 new("ImageLabel", { -- big faded logo watermark
-    Parent = content, BackgroundTransparency = 1, Image = IMG.logo, ImageTransparency = 0.927,
+    Parent = content, BackgroundTransparency = 1, Image = IMG.logoHD, ImageTransparency = 0.927,
     Position = UDim2.fromOffset(-154, -20), Size = UDim2.fromOffset(920, 583),
 })
 
 ---------------------------------------------------------------- tabs
+-- icon list scrolls (swipe up/down) below the divider
+local LIST_Y = 89
+local tabList = new("ScrollingFrame", {
+    Parent = sidebar, BackgroundTransparency = 1, BorderSizePixel = 0,
+    Position = UDim2.fromOffset(0, LIST_Y), Size = UDim2.fromOffset(123, H - LIST_Y),
+    CanvasSize = UDim2.fromOffset(0, (93 - LIST_Y) + 84 * #TAB_ICONS + 12),
+    ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.Y,
+    ElasticBehavior = Enum.ElasticBehavior.Always, ScrollingEnabled = true,
+})
+
 local pages, tabButtons = {}, {}
+local current = 1
 local selector = new("Frame", {
-    Parent = sidebar, Position = UDim2.fromOffset(26, 93), Size = UDim2.fromOffset(72, 72),
+    Parent = tabList, Position = UDim2.fromOffset(26, 93 - LIST_Y), Size = UDim2.fromOffset(72, 72),
     BackgroundColor3 = rgb(95, 91, 91), BorderSizePixel = 0,
 }, { corner(14) })
 
+local EASE = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local FADE = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local function tween(o, info, props) local t = TweenService:Create(o, info, props); t:Play(); return t end
+
 local function selectTab(i)
-    selector.Position = UDim2.fromOffset(26, 93 + 84 * (i - 1))
-    for j, p in ipairs(pages) do p.Visible = (j == i) end
+    if i == current then return end
+    local dir = i > current and 1 or -1
+    local prev = pages[current]
+    current = i
+    tween(selector, EASE, { Position = UDim2.fromOffset(26, 93 - LIST_Y + 84 * (i - 1)) })
+    for j, b in ipairs(tabButtons) do
+        tween(b, FADE, { ImageTransparency = j == i and 0 or 0.15 })
+    end
+    -- old page slides out + fades, new page slides in + fades
+    tween(prev, FADE, { GroupTransparency = 1, Position = UDim2.fromOffset(0, -24 * dir) }).Completed:Connect(function()
+        if pages[current] ~= prev then prev.Visible = false end
+    end)
+    local nextPage = pages[i]
+    nextPage.Position = UDim2.fromOffset(0, 24 * dir)
+    nextPage.GroupTransparency = 1
+    nextPage.Visible = true
+    tween(nextPage, EASE, { GroupTransparency = 0, Position = UDim2.fromOffset(0, 0) })
 end
 
 for i, name in ipairs(TAB_ICONS) do
-    local cy = 129 + 84 * (i - 1)
+    local cy = 129 + 84 * (i - 1) - LIST_Y
     local btn = new("ImageButton", {
-        Parent = sidebar, BackgroundTransparency = 1, Image = IMG[name], ZIndex = 2,
+        Parent = tabList, BackgroundTransparency = 1, Image = IMG[name], ZIndex = 2,
+        ImageTransparency = i == 1 and 0 or 0.15,
         Position = UDim2.fromOffset(61 - 24, cy - 24), Size = UDim2.fromOffset(48, 48),
     })
     tabButtons[i] = btn
-    pages[i] = new("Frame", {
-        Parent = content, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = i == 1, ZIndex = 2,
+    pages[i] = new("CanvasGroup", {
+        Parent = content, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+        Visible = i == 1, ZIndex = 2, GroupTransparency = 0,
     })
-    btn.MouseButton1Click:Connect(function() selectTab(i) end)
+    btn.Activated:Connect(function() selectTab(i) end)
 end
 
 ---------------------------------------------------------------- widgets
@@ -247,8 +294,8 @@ local function panel(page, x, y, h)
     return p
 end
 
-local function title(p, str, cx, capTop)
-    text(p, str, 14, cx, capTop + 5, Enum.TextXAlignment.Center, 200)
+local function title(p, str, cx, capTop, color)
+    text(p, str, TITLE, cx, capTop + 5, Enum.TextXAlignment.Center, 200, color)
 end
 
 local function checkbox(p, x, cy, state, cb)
@@ -273,7 +320,7 @@ local function checkbox(p, x, cy, state, cb)
 end
 
 local function keybind(p, rightX, cy)
-    local lbl = text(p, "None", 19, rightX, cy, Enum.TextXAlignment.Right, 120)
+    local lbl = text(p, "None", BODY, rightX, cy, Enum.TextXAlignment.Right, 120, rgb(200))
     local btn = new("TextButton", {
         Parent = lbl, BackgroundTransparency = 1, Text = "", Size = UDim2.fromScale(1, 1),
     })
@@ -295,7 +342,7 @@ end
 -- simple feature row: [ ] enable ............ None
 local function featureRow(p, cy, label)
     checkbox(p, 10, cy, false)
-    text(p, label or "enable", 19, 43, cy)
+    text(p, label or "enable", BODY, 43, cy)
     keybind(p, 310, cy)
 end
 
@@ -355,8 +402,8 @@ local function slider(p, cy, frac, fmt, min, max, onChange)
 end
 
 local function valueSlider(p, labelCy, label, valueText, frac, min, max, fmt)
-    text(p, label, 19, 11, labelCy)
-    local val = text(p, valueText, 19, 342, labelCy, Enum.TextXAlignment.Right, 150)
+    text(p, label, BODY, 11, labelCy)
+    local val = text(p, valueText, BODY, 342, labelCy, Enum.TextXAlignment.Right, 150)
     local first = true
     slider(p, labelCy + 26, frac, fmt, min, max, function(v)
         if first then first = false return end -- keep the screenshot's initial text
@@ -365,7 +412,7 @@ local function valueSlider(p, labelCy, label, valueText, frac, min, max, fmt)
 end
 
 local function dropdown(p, cy, options, idx)
-    local lbl = text(p, options[idx], 19, 21, cy)
+    local lbl = text(p, options[idx], BODY, 21, cy)
     new("ImageLabel", {
         Parent = p, BackgroundTransparency = 1, Image = IMG.chevron,
         Position = UDim2.fromOffset(316, cy - 8), Size = UDim2.fromOffset(19, 15),
@@ -388,7 +435,7 @@ local deg = utf8.char(176)
 do
     local p = panel(combat, LEFT_X, 0, 72)          -- silent aim / aimbot
     title(p, "silent aim", 83, 13)
-    title(p, "aimbot", 241, 13)
+    title(p, "aimbot", 241, 13, rgb(183))
     featureRow(p, 51)
 end
 do
@@ -407,7 +454,7 @@ do
     local p = panel(combat, RIGHT_X, 0, 69)         -- auto katana block
     title(p, "auto katana block", 165, 13)
     checkbox(p, 10, 47, false)
-    text(p, "enable", 19, 43, 47)
+    text(p, "enable", BODY, 43, 47)
 end
 do
     local p = panel(combat, RIGHT_X, 78, 69)        -- ragebot
@@ -423,16 +470,16 @@ do
     local p = panel(combat, RIGHT_X, 241, 485)      -- anti aim
     title(p, "anti aim", 164, 13)
     checkbox(p, 11, 47, true)
-    text(p, "enable", 19, 43, 47)
+    text(p, "enable", BODY, 43, 47)
 
-    text(p, "pitch", 19, 11, 77)
+    text(p, "pitch", BODY, 11, 77)
     dropdown(p, 109, { "jitter", "up", "down", "zero", "random" }, 1)
     valueSlider(p, 147, "pitch offset", "0", 0.432, -89, 89,
         function(v) return tostring(math.floor(v + 0.5)) end)
     valueSlider(p, 202, "pitch angle", "0" .. deg, 0.574, -180, 180,
         function(v) return math.floor(v + 0.5) .. deg end)
 
-    text(p, "yaw", 19, 11, 257)
+    text(p, "yaw", BODY, 11, 257)
     dropdown(p, 289, { "jitter", "spin", "backwards", "random" }, 1)
     valueSlider(p, 327, "jitter rate", "20 Hz", 0.309, 1, 60,
         function(v) return math.floor(v + 0.5) .. " Hz" end)
