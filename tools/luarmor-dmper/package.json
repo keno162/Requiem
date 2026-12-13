@@ -1,0 +1,35 @@
+{
+  "name": "luarmor-deobfuscator",
+  "version": "0.1.0",
+  "description": "Luarmor Deobfuscator - offline Luraph v15.x VM lifter (work in progress, payload not fully recovered). Discord: @pokoy_v_teple",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Pokoy1337/luarmor-dmper.git"
+  },
+  "homepage": "https://github.com/Pokoy1337/luarmor-dmper#readme",
+  "bugs": {
+    "url": "https://github.com/Pokoy1337/luarmor-dmper/issues"
+  },
+  "main": "deob.js",
+  "bin": {
+    "luarmor-deob": "./deob.js"
+  },
+  "scripts": {
+    "start": "node deob.js",
+    "test": "node test/run.js",
+    "check": "python tools/run_checks.py"
+  },
+  "keywords": [
+    "luarmor",
+    "luraph",
+    "deobfuscator",
+    "roblox",
+    "luau"
+  ],
+  "author": "@pokoy_v_teple (Discord)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "type": "commonjs"
+}

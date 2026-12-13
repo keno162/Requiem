@@ -1,0 +1,43 @@
+# Luarmor Deobfuscator | modified by @pokoy_v_teple (Discord) | MIT
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build patched Luau (Linux; bin/ ships Windows and Android binaries)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        id: luau-cache
+        with:
+          path: |
+            bin/luau
+            bin/luau-ast
+          key: luau-${{ hashFiles('build_luau.py') }}
+      - name: Build patched Luau
+        if: runner.os == 'Linux' && steps.luau-cache.outputs.cache-hit != 'true'
+        run: python build_luau.py --portable
+      - name: Unit tests
+        run: npm test
+      - name: Lifter regression checks
+        run: python tools/run_checks.py
+      - name: Syntax check (Python)
+        run: python -m compileall -q core tools build_luau.py
+      - name: Syntax check (JavaScript)
+        shell: bash
+        run: for f in deob.js src/*.js test/*.js tools/*.js; do node --check "$f"; done
