@@ -25,20 +25,20 @@ local CoreGui          = game:GetService("CoreGui")
 local REF_W, REF_H = 2556, 1179
 
 ---------------------------------------------------------------- assets
-local cacheDir = "requiem_assets_v2" -- bump when assets change so old cached files are not reused
+local cacheDir = "requiem_assets_v2"
+-- Every file pulled from GitHub is saved with writefile and loaded with getcustomasset.
+assert(writefile and getcustomasset, "this executor needs writefile + getcustomasset")
+local function ensureFolder(path)
+    if isfolder and not isfolder(path) then makefolder(path) end
+end
+ensureFolder(cacheDir)
+ensureFolder(cacheDir .. "/icons")
 local function asset(path)
-    local ok, id = pcall(function()
-        if not (writefile and (getcustomasset or getsynasset)) then error("no fs") end
-        if isfolder and not isfolder(cacheDir) then makefolder(cacheDir) end
-        for _, sub in ipairs({ "/icons" }) do
-            if isfolder and not isfolder(cacheDir .. sub) then makefolder(cacheDir .. sub) end
-        end
-        local file = cacheDir .. "/" .. path
-        if not (isfile and isfile(file)) then
-            writefile(file, game:HttpGet(BASE .. path))
-        end
-        return (getcustomasset or getsynasset)(file)
-    end)
+    local file = cacheDir .. "/" .. path
+    if not (isfile and isfile(file)) or #readfile(file) == 0 then
+        writefile(file, game:HttpGet(BASE .. path))
+    end
+    local ok, id = pcall(getcustomasset, file)
     return ok and id or ""
 end
 
