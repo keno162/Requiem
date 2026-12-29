@@ -1,14 +1,3 @@
---[[
-    Elisium UI — 1:1 recreation of the menu from the reference screenshot.
-
-    Every number in this file is in SCREENSHOT PIXELS, measured from a
-    2556x1179 (@3x) capture. A UIScale on each root element converts them,
-    so the UI has the same size relative to the screen on any device.
-
-    Fully self-contained: every image is embedded below as base64, written
-    to the executor workspace with writefile and loaded with getcustomasset.
-]]
-
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -17,7 +6,6 @@ local CoreGui          = game:GetService("CoreGui")
 
 local REF_W, REF_H = 2556, 1179
 
----------------------------------------------------------------- assets
 assert(writefile and getcustomasset, "this executor needs writefile + getcustomasset")
 
 local b64decode = (crypt and (crypt.base64decode or crypt.base64_decode))
@@ -1673,10 +1661,9 @@ local IMG = {
 local TAB_ICONS = { "combat", "aim", "link", "player", "radar", "visuals", "misc", "grab" }
 for _, n in ipairs(TAB_ICONS) do IMG[n] = asset("icons/" .. n .. ".png") end
 
----------------------------------------------------------------- helpers
 local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.SemiBold)
-local BODY, TITLE, BAR = 23, 17, 38 -- text sizes (ref px)
-local ROW_H = 30                     -- every row element is centred in a box this tall
+local BODY, TITLE, BAR = 23, 17, 38
+local ROW_H = 30
 local TweenService = game:GetService("TweenService")
 
 local function new(class, props, children)
@@ -1692,7 +1679,7 @@ local function rgb(r, g, b) return Color3.fromRGB(r, g or r, b or r) end
 local function corner(r) return new("UICorner", { CornerRadius = UDim.new(0, r) }) end
 
 local function text(parent, str, size, x, cy, alignX, w, color)
-    -- (x, cy) = left/right edge and vertical centre of the glyphs in ref pixels
+
     return new("TextLabel", {
         Parent = parent,
         BackgroundTransparency = 1,
@@ -1704,7 +1691,7 @@ local function text(parent, str, size, x, cy, alignX, w, color)
         TextYAlignment = Enum.TextYAlignment.Center,
         AnchorPoint = Vector2.new(alignX == Enum.TextXAlignment.Right and 1
             or alignX == Enum.TextXAlignment.Center and 0.5 or 0, 0.5),
-        -- same centre line as every control in the row (checkbox, chevron, keybind)
+
         Position = UDim2.fromOffset(x, cy),
         Size = UDim2.fromOffset(w or 300, ROW_H),
     })
@@ -1737,7 +1724,6 @@ local function draggable(handle, target)
     end)
 end
 
----------------------------------------------------------------- root
 local parentGui = (gethui and gethui()) or CoreGui
 local old = parentGui:FindFirstChild("Elisium")
 if old then old:Destroy() end
@@ -1751,8 +1737,6 @@ local gui = new("ScreenGui", {
     Parent = parentGui,
 })
 
----------------------------------------------------------------- watermark bar
--- 710x80 @ (923,199), centred horizontally on the screen
 local bar = new("Frame", {
     Parent = gui,
     AnchorPoint = Vector2.new(0.5, 0),
@@ -1771,7 +1755,7 @@ barText.AutomaticSize = Enum.AutomaticSize.X
 barText.TextWrapped = false
 local barScale = bar:FindFirstChildOfClass("UIScale")
 local function fitBar()
-    -- TextBounds is in real screen pixels, so undo the UIScale
+
     local w = barText.TextBounds.X / math.max(barScale.Scale, 1e-3)
     bar.Size = UDim2.fromOffset(91 + w + 32, 80)
 end
@@ -1779,7 +1763,7 @@ barText:GetPropertyChangedSignal("TextBounds"):Connect(fitBar)
 barScale:GetPropertyChangedSignal("Scale"):Connect(fitBar)
 task.defer(fitBar)
 
-do -- live ping / fps
+do
     local frames, last = 0, os.clock()
     RunService.RenderStepped:Connect(function()
         frames += 1
@@ -1794,8 +1778,6 @@ do -- live ping / fps
     end)
 end
 
----------------------------------------------------------------- main window
--- 859x745 @ (827,317)
 local W, H = 859, 745
 local main = new("Frame", {
     Parent = gui,
@@ -1807,12 +1789,11 @@ local main = new("Frame", {
 }, { corner(10) })
 scaler(main)
 
--- sidebar (123 wide, full height)
 local sidebar = new("Frame", {
     Parent = main, Size = UDim2.fromOffset(123, H),
     BackgroundColor3 = rgb(67, 62, 62), BorderSizePixel = 0,
 }, { corner(10) })
-new("Frame", { -- square off the right side of the sidebar
+new("Frame", {
     Parent = sidebar, Position = UDim2.fromOffset(113, 0), Size = UDim2.fromOffset(10, H),
     BackgroundColor3 = rgb(67, 62, 62), BorderSizePixel = 0,
 })
@@ -1821,30 +1802,27 @@ local dragZone = new("Frame", {
 })
 draggable(dragZone, main)
 
-new("ImageLabel", { -- logo
+new("ImageLabel", {
     Parent = sidebar, BackgroundTransparency = 1, Image = IMG.logo,
     Position = UDim2.fromOffset(24, 15), Size = UDim2.fromOffset(71, 45),
 })
-new("Frame", { -- divider
+new("Frame", {
     Parent = sidebar, Position = UDim2.fromOffset(40, 82), Size = UDim2.fromOffset(44, 4),
     BackgroundColor3 = rgb(137, 135, 135), BorderSizePixel = 0,
 }, { corner(2) })
 
--- content area (728x732 @ 123,9)
 local content = new("Frame", {
     Parent = main, Position = UDim2.fromOffset(123, 9), Size = UDim2.fromOffset(728, 732),
     BackgroundColor3 = rgb(14), BorderSizePixel = 0, ClipsDescendants = true,
 }, { corner(8) })
-new("Frame", { -- flat left edge against sidebar
+new("Frame", {
     Parent = content, Size = UDim2.fromOffset(10, 732), BackgroundColor3 = rgb(14), BorderSizePixel = 0,
 })
-new("ImageLabel", { -- big faded logo watermark
+new("ImageLabel", {
     Parent = content, BackgroundTransparency = 1, Image = IMG.logoHD, ImageTransparency = 0.927,
     Position = UDim2.fromOffset(-154, -20), Size = UDim2.fromOffset(920, 583),
 })
 
----------------------------------------------------------------- tabs
--- icon list scrolls (swipe up/down) below the divider
 local LIST_Y = 89
 local tabList = new("ScrollingFrame", {
     Parent = sidebar, BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -1865,8 +1843,8 @@ local EASE = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Ou
 local FADE = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local function tween(o, info, props) local t = TweenService:Create(o, info, props); t:Play(); return t end
 
-local closeDropdowns -- set by the dropdown code below
--- plain Frame pages (CanvasGroups can swallow input / fail to render on some phones)
+local closeDropdowns
+
 local fadeCover = new("Frame", {
     Parent = content, BackgroundColor3 = rgb(14), BackgroundTransparency = 1,
     BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 50, Active = false,
@@ -1882,7 +1860,7 @@ local function selectTab(i)
         tween(b, FADE, { ImageTransparency = j == i and 0 or 0.15 })
     end
     if closeDropdowns then closeDropdowns() end
-    -- old page hides, new page slides in while a cover fades away over it
+
     prev.Visible = false
     local nextPage = pages[i]
     nextPage.Position = UDim2.fromOffset(0, 24 * dir)
@@ -1907,8 +1885,6 @@ for i, name in ipairs(TAB_ICONS) do
     btn.Activated:Connect(function() selectTab(i) end)
 end
 
----------------------------------------------------------------- widgets
--- page coords: content-relative; panels measured from the screenshot
 local LEFT_X, RIGHT_X, PANEL_W = 9, 373, 355
 
 local function panel(page, x, y, h)
@@ -1916,7 +1892,7 @@ local function panel(page, x, y, h)
         Parent = page, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(PANEL_W, h),
         BackgroundColor3 = rgb(14), BorderSizePixel = 0,
     }, { corner(6), new("UIStroke", { Color = rgb(19), Thickness = 2 }) })
-    -- drag-handle dots (2x3)
+
     for c = 0, 1 do
         for r = 0, 2 do
             new("Frame", {
@@ -1949,7 +1925,7 @@ local function checkbox(p, x, cy, state, cb)
         if cb then cb(v) end
     end
     set(state)
-    -- the box is tiny on a phone, so the whole checkbox + label area toggles it
+
     local hit = new("TextButton", {
         Parent = p, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 5,
         AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(0, cy), Size = UDim2.fromOffset(180, 44),
@@ -1979,7 +1955,6 @@ local function keybind(p, rightX, cy)
     return lbl
 end
 
--- simple feature row: [ ] enable ............ None
 local function featureRow(p, cy, label)
     checkbox(p, 10, cy, false)
     text(p, label or "enable", BODY, 43, cy)
@@ -2046,12 +2021,12 @@ local function valueSlider(p, labelCy, label, valueText, frac, min, max, fmt)
     local val = text(p, valueText, BODY, 342, labelCy, Enum.TextXAlignment.Right, 150)
     local first = true
     slider(p, labelCy + 26, frac, fmt, min, max, function(v)
-        if first then first = false return end -- keep the screenshot's initial text
+        if first then first = false return end
         val.Text = fmt(v)
     end)
 end
 
-local openDropdown -- only one list open at a time
+local openDropdown
 local DROP = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local blockers = {}
 
@@ -2059,7 +2034,6 @@ closeDropdowns = function()
     if openDropdown then openDropdown.close() end
 end
 
--- one invisible full-page button per page: tapping anywhere off the list closes it
 local function blockerFor(page)
     if blockers[page] then return blockers[page] end
     local b = new("TextButton", {
@@ -2085,7 +2059,6 @@ local function dropdown(p, cy, options, idx, onChange)
         AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(X, cy), Size = UDim2.fromOffset(Wd, 40),
     })
 
-    -- the list sits on the page (above every panel), right under the header
     local px, py = p.Position.X.Offset, p.Position.Y.Offset
     local list = new("Frame", {
         Parent = page, ZIndex = 20, ClipsDescendants = true, Visible = false, Active = true,
@@ -2151,47 +2124,44 @@ local function dropdown(p, cy, options, idx, onChange)
     return api
 end
 
----------------------------------------------------------------- combat page
 local combat = pages[1]
 local deg = utf8.char(176)
 
--- left column
 do
-    local p = panel(combat, LEFT_X, 0, 72)          -- silent aim / aimbot
+    local p = panel(combat, LEFT_X, 0, 72)
     title(p, "silent aim", 83, 13)
     title(p, "aimbot", 241, 13, rgb(183))
     featureRow(p, 51)
 end
 do
-    local p = panel(combat, LEFT_X, 83, 69)         -- triggerbot
+    local p = panel(combat, LEFT_X, 83, 69)
     title(p, "triggerbot", 164, 13)
     featureRow(p, 48)
 end
 do
-    local p = panel(combat, LEFT_X, 162, 69)        -- flickbot
+    local p = panel(combat, LEFT_X, 162, 69)
     title(p, "flickbot", 164, 13)
     featureRow(p, 47, "enabled")
 end
 
--- right column
 do
-    local p = panel(combat, RIGHT_X, 0, 69)         -- auto katana block
+    local p = panel(combat, RIGHT_X, 0, 69)
     title(p, "auto katana block", 165, 13)
     checkbox(p, 10, 47, false)
     text(p, "enable", BODY, 43, 47)
 end
 do
-    local p = panel(combat, RIGHT_X, 78, 69)        -- ragebot
+    local p = panel(combat, RIGHT_X, 78, 69)
     title(p, "ragebot", 165, 13)
     featureRow(p, 47)
 end
 do
-    local p = panel(combat, RIGHT_X, 157, 75)       -- translocate
+    local p = panel(combat, RIGHT_X, 157, 75)
     title(p, "translocate", 163, 13)
     featureRow(p, 53)
 end
 do
-    local p = panel(combat, RIGHT_X, 241, 485)      -- anti aim
+    local p = panel(combat, RIGHT_X, 241, 485)
     title(p, "anti aim", 164, 13)
     checkbox(p, 11, 47, true)
     text(p, "enable", BODY, 43, 47)
@@ -2213,8 +2183,6 @@ do
         function(v) return math.floor(v + 0.5) .. deg end)
 end
 
----------------------------------------------------------------- mobile toggle button
--- 112x110 @ (225,622)
 local toggle = new("ImageButton", {
     Parent = gui,
     AnchorPoint = Vector2.new(0.5, 0.5),
