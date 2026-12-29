@@ -1,33 +1,135 @@
-local Players          = game:GetService("Players")
-local RunService       = game:GetService("RunService")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local Stats            = game:GetService("Stats")
-local CoreGui          = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local Stats = game:GetService("Stats")
+local CoreGui = game:GetService("CoreGui")
 
-local REF_W, REF_H = 2556, 1179
+assert(writefile and getcustomasset, "Elisium requires writefile and getcustomasset")
 
-assert(writefile and getcustomasset, "this executor needs writefile + getcustomasset")
+local environment = getgenv and getgenv() or _G
+if type(environment.ElisiumUnload) == "function" then
+    pcall(environment.ElisiumUnload)
+end
 
-local b64decode = (crypt and (crypt.base64decode or crypt.base64_decode))
-    or base64_decode or (base64 and base64.decode)
-if not b64decode then
-    local map = {}
-    local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    for i = 1, 64 do map[chars:byte(i)] = i - 1 end
-    b64decode = function(str)
-        local out, n = {}, 0
-        for i = 1, #str, 4 do
-            local a, b, c, d = str:byte(i, i + 3)
-            local v = map[a] * 262144 + map[b] * 4096 + (map[c] or 0) * 64 + (map[d] or 0)
-            n += 1; out[n] = string.char(bit32.rshift(v, 16) % 256)
-            if c ~= 61 then n += 1; out[n] = string.char(bit32.rshift(v, 8) % 256) end
-            if d ~= 61 then n += 1; out[n] = string.char(v % 256) end
+local REFERENCE_WIDTH, REFERENCE_HEIGHT = 2556, 1179
+local ROW_HEIGHT = 30
+local DEGREE = utf8.char(176)
+local ASSET_FOLDER = "elisium_ui"
+local TAB_ICONS = { "combat", "aim", "link", "player", "radar", "visuals", "misc", "grab" }
+
+local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.SemiBold)
+local TextSize = { Body = 23, Title = 17, Bar = 38 }
+
+local function gray(value)
+    return Color3.fromRGB(value, value, value)
+end
+
+local Colors = {
+    Bar = Color3.fromRGB(28, 28, 29),
+    Window = Color3.fromRGB(26, 26, 27),
+    Sidebar = Color3.fromRGB(67, 62, 62),
+    Divider = Color3.fromRGB(137, 135, 135),
+    Selector = Color3.fromRGB(95, 91, 91),
+    Content = gray(14),
+    PanelStroke = gray(19),
+    Grip = gray(151),
+    Text = gray(255),
+    Keybind = gray(200),
+    InactiveTitle = gray(183),
+    CheckboxBase = gray(11),
+    CheckboxTop = gray(14),
+    CheckboxBottom = gray(10),
+    FillTop = gray(242),
+    FillBottom = gray(165),
+    FillStroke = gray(26),
+    ThumbLeft = gray(235),
+    ThumbRight = gray(187),
+    List = gray(20),
+    ListStroke = gray(34),
+    OptionHover = gray(32),
+    OptionInactive = gray(150),
+}
+
+local Tweens = {
+    Slide = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+    Fade = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+    Drop = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+}
+
+local ALIGN_ANCHOR = {
+    [Enum.TextXAlignment.Left] = 0,
+    [Enum.TextXAlignment.Center] = 0.5,
+    [Enum.TextXAlignment.Right] = 1,
+}
+
+local connections = {}
+
+local function connect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(connections, connection)
+    return connection
+end
+
+local function tween(instance, info, goal)
+    local animation = TweenService:Create(instance, info, goal)
+    animation:Play()
+    return animation
+end
+
+local function isPress(input)
+    return input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch
+end
+
+local function isMove(input)
+    return input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch
+end
+
+local decodeBase64 = (crypt and (crypt.base64decode or crypt.base64_decode))
+    or base64_decode
+    or (base64 and base64.decode)
+
+if not decodeBase64 then
+    local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local padding = string.byte("=")
+    local lookup = {}
+
+    for index = 1, #alphabet do
+        lookup[alphabet:byte(index)] = index - 1
+    end
+
+    decodeBase64 = function(data)
+        local bytes, count = {}, 0
+
+        for position = 1, #data, 4 do
+            local a, b, c, d = data:byte(position, position + 3)
+            local chunk = bit32.bor(
+                bit32.lshift(lookup[a], 18),
+                bit32.lshift(lookup[b], 12),
+                bit32.lshift(lookup[c] or 0, 6),
+                lookup[d] or 0
+            )
+
+            count += 1
+            bytes[count] = string.char(bit32.extract(chunk, 16, 8))
+
+            if c ~= padding then
+                count += 1
+                bytes[count] = string.char(bit32.extract(chunk, 8, 8))
+            end
+
+            if d ~= padding then
+                count += 1
+                bytes[count] = string.char(bit32.extract(chunk, 0, 8))
+            end
         end
-        return table.concat(out)
+
+        return table.concat(bytes)
     end
 end
 
-local ASSET_DATA = {
+local EncodedAssets = {
     ["logo.png"] = [[
 iVBORw0KGgoAAAANSUhEUgAAAEcAAAAtCAYAAAD833YjAAAO+0lEQVR4nO2ae2wcx33HPzO7ey/e8UjxIUqinpVM0aYfkqzElhurhmynqFzEkdG4qQvDrR91
 lKJpkyByizox/I8rNIiDOA+ktZEmKJwgDcTCie34IceS/NbDr7NkyokkypREkeLjyLvj7e3OTP/YXfJEkzJpK6gC6AcIFHZnZ36/73znN9/5zcF5O2/n7Syb
@@ -1639,567 +1741,874 @@ yn4/sEq83Fgo4mNp+t6MUaH4uGjo/t7vAwfxgiOPVaLXWRElcdatGC3rAYMmMHDMv6Wca8wTmGv8Byny
 ]],
 }
 
-local cacheDir = "elisium_ui"
 local function ensureFolder(path)
-    if isfolder and not isfolder(path) then makefolder(path) end
-end
-ensureFolder(cacheDir)
-ensureFolder(cacheDir .. "/icons")
-local function asset(path)
-    local file = cacheDir .. "/" .. path
-    writefile(file, b64decode((ASSET_DATA[path]:gsub("%s", ""))))
-    local ok, id = pcall(getcustomasset, file)
-    return ok and id or ""
-end
-
-local IMG = {
-    logo     = asset("logo.png"),
-    logoHD   = asset("logo_hd.png"),
-    check    = asset("checkbox_on.png"),
-    chevron  = asset("chevron.png"),
-}
-local TAB_ICONS = { "combat", "aim", "link", "player", "radar", "visuals", "misc", "grab" }
-for _, n in ipairs(TAB_ICONS) do IMG[n] = asset("icons/" .. n .. ".png") end
-
-local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.SemiBold)
-local BODY, TITLE, BAR = 23, 17, 38
-local ROW_H = 30
-local TweenService = game:GetService("TweenService")
-
-local function new(class, props, children)
-    local o = Instance.new(class)
-    for k, v in pairs(props or {}) do
-        if k ~= "Parent" then o[k] = v end
+    if isfolder and makefolder and not isfolder(path) then
+        makefolder(path)
     end
-    for _, c in ipairs(children or {}) do c.Parent = o end
-    if props and props.Parent then o.Parent = props.Parent end
-    return o
 end
-local function rgb(r, g, b) return Color3.fromRGB(r, g or r, b or r) end
-local function corner(r) return new("UICorner", { CornerRadius = UDim.new(0, r) }) end
 
-local function text(parent, str, size, x, cy, alignX, w, color)
+ensureFolder(ASSET_FOLDER)
+ensureFolder(ASSET_FOLDER .. "/icons")
 
-    return new("TextLabel", {
+local function loadAsset(name)
+    local path = ASSET_FOLDER .. "/" .. name
+    writefile(path, decodeBase64((EncodedAssets[name]:gsub("%s", ""))))
+
+    local success, contentId = pcall(getcustomasset, path)
+    return success and contentId or ""
+end
+
+local Images = {
+    Logo = loadAsset("logo.png"),
+    LogoLarge = loadAsset("logo_hd.png"),
+    Check = loadAsset("checkbox_on.png"),
+    Chevron = loadAsset("chevron.png"),
+    Tabs = {},
+}
+
+for index, name in ipairs(TAB_ICONS) do
+    Images.Tabs[index] = loadAsset("icons/" .. name .. ".png")
+end
+
+local function create(className, properties, children)
+    local instance = Instance.new(className)
+
+    for property, value in pairs(properties) do
+        if property ~= "Parent" then
+            instance[property] = value
+        end
+    end
+
+    for _, child in ipairs(children or {}) do
+        child.Parent = instance
+    end
+
+    instance.Parent = properties.Parent
+    return instance
+end
+
+local function corner(radius)
+    return create("UICorner", { CornerRadius = UDim.new(0, radius) })
+end
+
+local function verticalGradient(top, bottom)
+    return create("UIGradient", { Rotation = 90, Color = ColorSequence.new(top, bottom) })
+end
+
+local function createLabel(parent, options)
+    local alignment = options.Align or Enum.TextXAlignment.Left
+
+    return create("TextLabel", {
         Parent = parent,
         BackgroundTransparency = 1,
         FontFace = FONT,
-        Text = str,
-        TextSize = size,
-        TextColor3 = color or rgb(255),
-        TextXAlignment = alignX or Enum.TextXAlignment.Left,
+        Text = options.Text,
+        TextSize = options.TextSize or TextSize.Body,
+        TextColor3 = options.Color or Colors.Text,
+        TextXAlignment = alignment,
         TextYAlignment = Enum.TextYAlignment.Center,
-        AnchorPoint = Vector2.new(alignX == Enum.TextXAlignment.Right and 1
-            or alignX == Enum.TextXAlignment.Center and 0.5 or 0, 0.5),
-
-        Position = UDim2.fromOffset(x, cy),
-        Size = UDim2.fromOffset(w or 300, ROW_H),
+        AnchorPoint = Vector2.new(ALIGN_ANCHOR[alignment], 0.5),
+        Position = UDim2.fromOffset(options.X, options.Y),
+        Size = UDim2.fromOffset(options.Width or 300, ROW_HEIGHT),
+        ZIndex = options.ZIndex or 1,
     })
 end
 
-local function scaler(obj)
-    local s = new("UIScale", { Parent = obj })
-    local cam = workspace.CurrentCamera
-    local function upd() s.Scale = cam.ViewportSize.Y / REF_H end
-    upd()
-    cam:GetPropertyChangedSignal("ViewportSize"):Connect(upd)
-    return s
+local function createHitbox(parent, position, size, zIndex)
+    return create("TextButton", {
+        Parent = parent,
+        BackgroundTransparency = 1,
+        AutoButtonColor = false,
+        Text = "",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = position,
+        Size = size,
+        ZIndex = zIndex or 5,
+    })
 end
 
-local function draggable(handle, target)
-    local dragging, startPos, startInput
-    handle.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-            dragging, startInput, startPos = true, i.Position, target.Position
-            i.Changed:Connect(function()
-                if i.UserInputState == Enum.UserInputState.End then dragging = false end
-            end)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(i)
-        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-            local d = i.Position - startInput
-            target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-        end
-    end)
+local referenceScales = {}
+local camera = workspace.CurrentCamera
+
+local function updateReferenceScales()
+    local scale = camera.ViewportSize.Y / REFERENCE_HEIGHT
+
+    for _, uiScale in ipairs(referenceScales) do
+        uiScale.Scale = scale
+    end
 end
 
-local parentGui = (gethui and gethui()) or CoreGui
-local old = parentGui:FindFirstChild("Elisium")
-if old then old:Destroy() end
+local function applyReferenceScale(guiObject)
+    local uiScale = create("UIScale", { Parent = guiObject })
+    table.insert(referenceScales, uiScale)
+    updateReferenceScales()
+    return uiScale
+end
 
-local gui = new("ScreenGui", {
+connect(camera:GetPropertyChangedSignal("ViewportSize"), updateReferenceScales)
+
+local function makeDraggable(handle, target)
+    local state = { Moved = false }
+    local dragInput, dragStart, startPosition
+
+    handle.InputBegan:Connect(function(input)
+        if isPress(input) then
+            dragInput, dragStart, startPosition = input, input.Position, target.Position
+            state.Moved = false
+        end
+    end)
+
+    connect(UserInputService.InputChanged, function(input)
+        if not dragInput or not isMove(input) then
+            return
+        end
+
+        if dragInput.UserInputType == Enum.UserInputType.Touch and input ~= dragInput then
+            return
+        end
+
+        local delta = input.Position - dragStart
+        if delta.Magnitude > 6 then
+            state.Moved = true
+        end
+
+        target.Position = startPosition + UDim2.fromOffset(delta.X, delta.Y)
+    end)
+
+    connect(UserInputService.InputEnded, function(input)
+        if dragInput and input.UserInputType == dragInput.UserInputType then
+            dragInput = nil
+        end
+    end)
+
+    return state
+end
+
+local hostGui = gethui and gethui() or CoreGui
+local previous = hostGui:FindFirstChild("Elisium")
+if previous then
+    previous:Destroy()
+end
+
+local screenGui = create("ScreenGui", {
+    Parent = hostGui,
     Name = "Elisium",
     IgnoreGuiInset = true,
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     DisplayOrder = 999,
-    Parent = parentGui,
 })
 
-local bar = new("Frame", {
-    Parent = gui,
-    AnchorPoint = Vector2.new(0.5, 0),
-    Position = UDim2.fromScale(0.5, 199 / REF_H),
-    Size = UDim2.fromOffset(710, 80),
-    BackgroundColor3 = rgb(28, 28, 29),
-    BorderSizePixel = 0,
-}, { corner(16) })
-scaler(bar)
-new("ImageLabel", {
-    Parent = bar, BackgroundTransparency = 1, Image = IMG.logo,
-    Position = UDim2.fromOffset(11, 18), Size = UDim2.fromOffset(71, 45),
-})
-local barText = text(bar, "Elisium | V3 | Delta | 27 ms | 60 FPS", BAR, 91, 39, nil, 0)
-barText.AutomaticSize = Enum.AutomaticSize.X
-barText.TextWrapped = false
-local barScale = bar:FindFirstChildOfClass("UIScale")
-local function fitBar()
+local function buildStatusBar()
+    local bar = create("Frame", {
+        Parent = screenGui,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.fromScale(0.5, 199 / REFERENCE_HEIGHT),
+        Size = UDim2.fromOffset(710, 80),
+        BackgroundColor3 = Colors.Bar,
+        BorderSizePixel = 0,
+    }, { corner(16) })
 
-    local w = barText.TextBounds.X / math.max(barScale.Scale, 1e-3)
-    bar.Size = UDim2.fromOffset(91 + w + 32, 80)
-end
-barText:GetPropertyChangedSignal("TextBounds"):Connect(fitBar)
-barScale:GetPropertyChangedSignal("Scale"):Connect(fitBar)
-task.defer(fitBar)
+    local barScale = applyReferenceScale(bar)
 
-do
-    local frames, last = 0, os.clock()
-    RunService.RenderStepped:Connect(function()
+    create("ImageLabel", {
+        Parent = bar,
+        BackgroundTransparency = 1,
+        Image = Images.Logo,
+        Position = UDim2.fromOffset(11, 18),
+        Size = UDim2.fromOffset(71, 45),
+    })
+
+    local status = createLabel(bar, {
+        Text = "Elisium | V3 | Delta | 0 ms | 0 FPS",
+        TextSize = TextSize.Bar,
+        X = 91,
+        Y = 39,
+        Width = 0,
+    })
+    status.AutomaticSize = Enum.AutomaticSize.X
+
+    local function fitToText()
+        local width = status.TextBounds.X / math.max(barScale.Scale, 1e-3)
+        bar.Size = UDim2.fromOffset(91 + width + 32, 80)
+    end
+
+    status:GetPropertyChangedSignal("TextBounds"):Connect(fitToText)
+    barScale:GetPropertyChangedSignal("Scale"):Connect(fitToText)
+    task.defer(fitToText)
+
+    local frames, windowStart = 0, os.clock()
+
+    connect(RunService.RenderStepped, function()
         frames += 1
+
         local now = os.clock()
-        if now - last >= 1 then
-            local fps = math.floor(frames / (now - last) + 0.5)
-            frames, last = 0, now
-            local ping = 0
-            pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)
-            barText.Text = ("Elisium | V3 | Delta | %d ms | %d FPS"):format(ping, fps)
+        local elapsed = now - windowStart
+        if elapsed < 1 then
+            return
         end
+
+        local fps = math.round(frames / elapsed)
+        frames, windowStart = 0, now
+
+        local success, ping = pcall(function()
+            return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+        end)
+
+        status.Text = string.format("Elisium | V3 | Delta | %d ms | %d FPS", success and math.round(ping) or 0, fps)
     end)
 end
 
-local W, H = 859, 745
-local main = new("Frame", {
-    Parent = gui,
+local WINDOW_WIDTH, WINDOW_HEIGHT = 859, 745
+local SIDEBAR_WIDTH = 123
+local TAB_LIST_TOP = 89
+local TAB_SPACING = 84
+local FIRST_TAB_CENTER = 129
+
+local window = create("Frame", {
+    Parent = screenGui,
     AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale((827 + W / 2) / REF_W, (317 + H / 2) / REF_H),
-    Size = UDim2.fromOffset(W, H),
-    BackgroundColor3 = rgb(26, 26, 27),
+    Position = UDim2.fromScale((827 + WINDOW_WIDTH / 2) / REFERENCE_WIDTH, (317 + WINDOW_HEIGHT / 2) / REFERENCE_HEIGHT),
+    Size = UDim2.fromOffset(WINDOW_WIDTH, WINDOW_HEIGHT),
+    BackgroundColor3 = Colors.Window,
     BorderSizePixel = 0,
 }, { corner(10) })
-scaler(main)
+applyReferenceScale(window)
 
-local sidebar = new("Frame", {
-    Parent = main, Size = UDim2.fromOffset(123, H),
-    BackgroundColor3 = rgb(67, 62, 62), BorderSizePixel = 0,
+local sidebar = create("Frame", {
+    Parent = window,
+    Size = UDim2.fromOffset(SIDEBAR_WIDTH, WINDOW_HEIGHT),
+    BackgroundColor3 = Colors.Sidebar,
+    BorderSizePixel = 0,
 }, { corner(10) })
-new("Frame", {
-    Parent = sidebar, Position = UDim2.fromOffset(113, 0), Size = UDim2.fromOffset(10, H),
-    BackgroundColor3 = rgb(67, 62, 62), BorderSizePixel = 0,
-})
-local dragZone = new("Frame", {
-    Parent = sidebar, BackgroundTransparency = 1, Size = UDim2.fromOffset(123, 89), ZIndex = 5,
-})
-draggable(dragZone, main)
 
-new("ImageLabel", {
-    Parent = sidebar, BackgroundTransparency = 1, Image = IMG.logo,
-    Position = UDim2.fromOffset(24, 15), Size = UDim2.fromOffset(71, 45),
+create("Frame", {
+    Parent = sidebar,
+    Position = UDim2.fromOffset(SIDEBAR_WIDTH - 10, 0),
+    Size = UDim2.fromOffset(10, WINDOW_HEIGHT),
+    BackgroundColor3 = Colors.Sidebar,
+    BorderSizePixel = 0,
 })
-new("Frame", {
-    Parent = sidebar, Position = UDim2.fromOffset(40, 82), Size = UDim2.fromOffset(44, 4),
-    BackgroundColor3 = rgb(137, 135, 135), BorderSizePixel = 0,
+
+create("ImageLabel", {
+    Parent = sidebar,
+    BackgroundTransparency = 1,
+    Image = Images.Logo,
+    Position = UDim2.fromOffset(24, 15),
+    Size = UDim2.fromOffset(71, 45),
+})
+
+create("Frame", {
+    Parent = sidebar,
+    Position = UDim2.fromOffset(40, 82),
+    Size = UDim2.fromOffset(44, 4),
+    BackgroundColor3 = Colors.Divider,
+    BorderSizePixel = 0,
 }, { corner(2) })
 
-local content = new("Frame", {
-    Parent = main, Position = UDim2.fromOffset(123, 9), Size = UDim2.fromOffset(728, 732),
-    BackgroundColor3 = rgb(14), BorderSizePixel = 0, ClipsDescendants = true,
+local dragHandle = create("Frame", {
+    Parent = sidebar,
+    BackgroundTransparency = 1,
+    Size = UDim2.fromOffset(SIDEBAR_WIDTH, TAB_LIST_TOP),
+    ZIndex = 5,
+})
+makeDraggable(dragHandle, window)
+
+local content = create("Frame", {
+    Parent = window,
+    Position = UDim2.fromOffset(SIDEBAR_WIDTH, 9),
+    Size = UDim2.fromOffset(728, 732),
+    BackgroundColor3 = Colors.Content,
+    BorderSizePixel = 0,
+    ClipsDescendants = true,
 }, { corner(8) })
-new("Frame", {
-    Parent = content, Size = UDim2.fromOffset(10, 732), BackgroundColor3 = rgb(14), BorderSizePixel = 0,
-})
-new("ImageLabel", {
-    Parent = content, BackgroundTransparency = 1, Image = IMG.logoHD, ImageTransparency = 0.927,
-    Position = UDim2.fromOffset(-154, -20), Size = UDim2.fromOffset(920, 583),
-})
 
-local LIST_Y = 89
-local tabList = new("ScrollingFrame", {
-    Parent = sidebar, BackgroundTransparency = 1, BorderSizePixel = 0,
-    Position = UDim2.fromOffset(0, LIST_Y), Size = UDim2.fromOffset(123, H - LIST_Y),
-    CanvasSize = UDim2.fromOffset(0, (93 - LIST_Y) + 84 * #TAB_ICONS + 12),
-    ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.Y,
-    ElasticBehavior = Enum.ElasticBehavior.Always, ScrollingEnabled = true,
+create("Frame", {
+    Parent = content,
+    Size = UDim2.fromOffset(10, 732),
+    BackgroundColor3 = Colors.Content,
+    BorderSizePixel = 0,
 })
 
-local pages, tabButtons = {}, {}
-local current = 1
-local selector = new("Frame", {
-    Parent = tabList, Position = UDim2.fromOffset(26, 93 - LIST_Y), Size = UDim2.fromOffset(72, 72),
-    BackgroundColor3 = rgb(95, 91, 91), BorderSizePixel = 0,
-}, { corner(14) })
-
-local EASE = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-local FADE = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local function tween(o, info, props) local t = TweenService:Create(o, info, props); t:Play(); return t end
-
-local closeDropdowns
-
-local fadeCover = new("Frame", {
-    Parent = content, BackgroundColor3 = rgb(14), BackgroundTransparency = 1,
-    BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 50, Active = false,
+create("ImageLabel", {
+    Parent = content,
+    BackgroundTransparency = 1,
+    Image = Images.LogoLarge,
+    ImageTransparency = 0.927,
+    Position = UDim2.fromOffset(-154, -20),
+    Size = UDim2.fromOffset(920, 583),
 })
 
-local function selectTab(i)
-    if i == current then return end
-    local dir = i > current and 1 or -1
-    local prev = pages[current]
-    current = i
-    tween(selector, EASE, { Position = UDim2.fromOffset(26, 93 - LIST_Y + 84 * (i - 1)) })
-    for j, b in ipairs(tabButtons) do
-        tween(b, FADE, { ImageTransparency = j == i and 0 or 0.15 })
+local pageCover = create("Frame", {
+    Parent = content,
+    BackgroundColor3 = Colors.Content,
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    Size = UDim2.fromScale(1, 1),
+    ZIndex = 50,
+})
+
+local Dropdowns = { Open = nil, Blockers = {} }
+
+function Dropdowns.closeOpen()
+    if Dropdowns.Open then
+        Dropdowns.Open.close()
     end
-    if closeDropdowns then closeDropdowns() end
-
-    prev.Visible = false
-    local nextPage = pages[i]
-    nextPage.Position = UDim2.fromOffset(0, 24 * dir)
-    nextPage.Visible = true
-    tween(nextPage, EASE, { Position = UDim2.fromOffset(0, 0) })
-    fadeCover.BackgroundTransparency = 0
-    tween(fadeCover, EASE, { BackgroundTransparency = 1 })
 end
 
-for i, name in ipairs(TAB_ICONS) do
-    local cy = 129 + 84 * (i - 1) - LIST_Y
-    local btn = new("ImageButton", {
-        Parent = tabList, BackgroundTransparency = 1, Image = IMG[name], ZIndex = 2,
-        ImageTransparency = i == 1 and 0 or 0.15,
-        Position = UDim2.fromOffset(61 - 24, cy - 24), Size = UDim2.fromOffset(48, 48),
+function Dropdowns.blockerFor(page)
+    local blocker = Dropdowns.Blockers[page]
+    if blocker then
+        return blocker
+    end
+
+    blocker = create("TextButton", {
+        Parent = page,
+        BackgroundTransparency = 1,
+        AutoButtonColor = false,
+        Text = "",
+        Size = UDim2.fromScale(1, 1),
+        ZIndex = 19,
+        Visible = false,
     })
-    tabButtons[i] = btn
-    pages[i] = new("Frame", {
-        Parent = content, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
-        Visible = i == 1, ZIndex = 2,
-    })
-    btn.Activated:Connect(function() selectTab(i) end)
+    blocker.Activated:Connect(Dropdowns.closeOpen)
+
+    Dropdowns.Blockers[page] = blocker
+    return blocker
 end
 
-local LEFT_X, RIGHT_X, PANEL_W = 9, 373, 355
+local function buildTabs()
+    local tabList = create("ScrollingFrame", {
+        Parent = sidebar,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, TAB_LIST_TOP),
+        Size = UDim2.fromOffset(SIDEBAR_WIDTH, WINDOW_HEIGHT - TAB_LIST_TOP),
+        CanvasSize = UDim2.fromOffset(0, FIRST_TAB_CENTER - TAB_LIST_TOP - 36 + TAB_SPACING * #TAB_ICONS + 12),
+        ScrollBarThickness = 0,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ElasticBehavior = Enum.ElasticBehavior.Always,
+    })
 
-local function panel(page, x, y, h)
-    local p = new("Frame", {
-        Parent = page, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(PANEL_W, h),
-        BackgroundColor3 = rgb(14), BorderSizePixel = 0,
-    }, { corner(6), new("UIStroke", { Color = rgb(19), Thickness = 2 }) })
+    local function tabCenter(index)
+        return FIRST_TAB_CENTER - TAB_LIST_TOP + TAB_SPACING * (index - 1)
+    end
 
-    for c = 0, 1 do
-        for r = 0, 2 do
-            new("Frame", {
-                Parent = p, BorderSizePixel = 0, BackgroundColor3 = rgb(151),
-                Position = UDim2.fromOffset(338 + c * 3, 12 + r * 3), Size = UDim2.fromOffset(2, 2),
+    local selector = create("Frame", {
+        Parent = tabList,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromOffset(26, tabCenter(1)),
+        Size = UDim2.fromOffset(72, 72),
+        BackgroundColor3 = Colors.Selector,
+        BorderSizePixel = 0,
+    }, { corner(14) })
+
+    local pages, buttons = {}, {}
+    local current = 1
+
+    local function select(index)
+        if index == current then
+            return
+        end
+
+        local direction = index > current and 1 or -1
+        pages[current].Visible = false
+        current = index
+
+        Dropdowns.closeOpen()
+        tween(selector, Tweens.Slide, { Position = UDim2.fromOffset(26, tabCenter(index)) })
+
+        for buttonIndex, button in ipairs(buttons) do
+            tween(button, Tweens.Fade, { ImageTransparency = buttonIndex == index and 0 or 0.15 })
+        end
+
+        local page = pages[index]
+        page.Position = UDim2.fromOffset(0, 24 * direction)
+        page.Visible = true
+        tween(page, Tweens.Slide, { Position = UDim2.fromOffset(0, 0) })
+
+        pageCover.BackgroundTransparency = 0
+        tween(pageCover, Tweens.Slide, { BackgroundTransparency = 1 })
+    end
+
+    for index, image in ipairs(Images.Tabs) do
+        local button = create("ImageButton", {
+            Parent = tabList,
+            BackgroundTransparency = 1,
+            Image = image,
+            ImageTransparency = index == 1 and 0 or 0.15,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromOffset(61, tabCenter(index)),
+            Size = UDim2.fromOffset(48, 48),
+            ZIndex = 2,
+        })
+        button.Activated:Connect(function()
+            select(index)
+        end)
+
+        buttons[index] = button
+        pages[index] = create("Frame", {
+            Parent = content,
+            BackgroundTransparency = 1,
+            Size = UDim2.fromScale(1, 1),
+            Visible = index == 1,
+            ZIndex = 2,
+        })
+    end
+
+    return pages
+end
+
+local PANEL_WIDTH = 355
+local COLUMN_X = { Left = 9, Right = 373 }
+
+local activeSlider = nil
+local pendingKeybind = nil
+
+connect(UserInputService.InputChanged, function(input)
+    if activeSlider and isMove(input) then
+        activeSlider(input.Position.X)
+    end
+end)
+
+connect(UserInputService.InputEnded, function(input)
+    if isPress(input) then
+        activeSlider = nil
+    end
+end)
+
+local function createPanel(page, column, y, height)
+    local panel = create("Frame", {
+        Parent = page,
+        Position = UDim2.fromOffset(COLUMN_X[column], y),
+        Size = UDim2.fromOffset(PANEL_WIDTH, height),
+        BackgroundColor3 = Colors.Content,
+        BorderSizePixel = 0,
+    }, { corner(6), create("UIStroke", { Color = Colors.PanelStroke, Thickness = 2 }) })
+
+    for gripColumn = 0, 1 do
+        for gripRow = 0, 2 do
+            create("Frame", {
+                Parent = panel,
+                BackgroundColor3 = Colors.Grip,
+                BorderSizePixel = 0,
+                Position = UDim2.fromOffset(338 + gripColumn * 3, 12 + gripRow * 3),
+                Size = UDim2.fromOffset(2, 2),
             })
         end
     end
-    return p
+
+    return panel
 end
 
-local function title(p, str, cx, capTop, color)
-    text(p, str, TITLE, cx, capTop + 5, Enum.TextXAlignment.Center, 200, color)
+local function createTitle(panel, text, centerX, color)
+    createLabel(panel, {
+        Text = text,
+        TextSize = TextSize.Title,
+        X = centerX,
+        Y = 18,
+        Width = 200,
+        Align = Enum.TextXAlignment.Center,
+        Color = color,
+    })
 end
 
-local function checkbox(p, x, cy, state, cb)
-    local box = new("ImageButton", {
-        Parent = p, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(x, cy), Size = UDim2.fromOffset(22, 22),
-        BackgroundColor3 = rgb(11), BorderSizePixel = 0, AutoButtonColor = false,
-        Image = state and IMG.check or "", ImageTransparency = 0,
+local function createCheckbox(panel, x, y, enabled, onChanged)
+    local box = create("ImageButton", {
+        Parent = panel,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(22, 22),
+        BackgroundColor3 = Colors.CheckboxBase,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
     }, { corner(4) })
-    local grad = new("UIGradient", {
-        Parent = box, Rotation = 90, Color = ColorSequence.new(rgb(14), rgb(10)),
-    })
-    local function set(v)
-        state = v
-        box.Image = v and IMG.check or ""
-        box.BackgroundTransparency = v and 1 or 0
-        grad.Enabled = not v
-        if cb then cb(v) end
-    end
-    set(state)
 
-    local hit = new("TextButton", {
-        Parent = p, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 5,
-        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(0, cy), Size = UDim2.fromOffset(180, 44),
-    })
-    hit.Activated:Connect(function() set(not state) end)
-    box.Activated:Connect(function() set(not state) end)
+    local shading = verticalGradient(Colors.CheckboxTop, Colors.CheckboxBottom)
+    shading.Parent = box
+
+    local function render()
+        box.Image = enabled and Images.Check or ""
+        box.BackgroundTransparency = enabled and 1 or 0
+        shading.Enabled = not enabled
+    end
+
+    local function toggle()
+        enabled = not enabled
+        render()
+
+        if onChanged then
+            onChanged(enabled)
+        end
+    end
+
+    render()
+
+    local hitbox = createHitbox(panel, UDim2.fromOffset(0, y), UDim2.fromOffset(180, 44))
+    hitbox.Activated:Connect(toggle)
+
     return box
 end
 
-local function keybind(p, rightX, cy)
-    local lbl = text(p, "None", BODY, rightX, cy, Enum.TextXAlignment.Right, 120, rgb(200))
-    local btn = new("TextButton", {
-        Parent = lbl, BackgroundTransparency = 1, Text = "", Size = UDim2.fromScale(1, 1),
+local function createKeybind(panel, rightX, y)
+    local label = createLabel(panel, {
+        Text = "None",
+        X = rightX,
+        Y = y,
+        Width = 120,
+        Align = Enum.TextXAlignment.Right,
+        Color = Colors.Keybind,
     })
-    local waiting = false
-    btn.Activated:Connect(function()
-        waiting = true
-        lbl.Text = "..."
-    end)
-    UserInputService.InputBegan:Connect(function(i)
-        if not waiting then return end
-        if i.UserInputType == Enum.UserInputType.Keyboard then
-            waiting = false
-            lbl.Text = i.KeyCode == Enum.KeyCode.Escape and "None" or i.KeyCode.Name
-        end
-    end)
-    return lbl
-end
 
-local function featureRow(p, cy, label)
-    checkbox(p, 10, cy, false)
-    text(p, label or "enable", BODY, 43, cy)
-    keybind(p, 310, cy)
-end
-
-local function slider(p, cy, frac, fmt, min, max, onChange)
-    local TX, TW, TH, THUMB = 11, 338, 8, 15
-    local track = new("Frame", {
-        Parent = p, Position = UDim2.fromOffset(TX, cy - TH / 2), Size = UDim2.fromOffset(TW, TH),
+    local button = create("TextButton", {
+        Parent = label,
         BackgroundTransparency = 1,
+        Text = "",
+        Size = UDim2.fromScale(1, 1),
     })
-    local fill = new("Frame", {
-        Parent = track, BackgroundColor3 = rgb(255), BorderSizePixel = 0, Size = UDim2.fromOffset(0, TH),
+
+    button.Activated:Connect(function()
+        if pendingKeybind and pendingKeybind ~= label then
+            pendingKeybind.Text = pendingKeybind:GetAttribute("Key") or "None"
+        end
+
+        pendingKeybind = label
+        label.Text = "..."
+    end)
+
+    return label
+end
+
+local function createToggleRow(panel, y, options)
+    options = options or {}
+
+    createCheckbox(panel, options.CheckboxX or 10, y, options.Enabled == true)
+    createLabel(panel, { Text = options.Label or "enable", X = 43, Y = y })
+
+    if options.Keybind ~= false then
+        createKeybind(panel, 310, y)
+    end
+end
+
+local SLIDER_X, SLIDER_WIDTH, TRACK_HEIGHT, THUMB_SIZE = 11, 338, 8, 15
+
+local function createSlider(panel, y, fraction, onChanged)
+    local track = create("Frame", {
+        Parent = panel,
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.fromOffset(SLIDER_X, y),
+        Size = UDim2.fromOffset(SLIDER_WIDTH, TRACK_HEIGHT),
+    })
+
+    local fill = create("Frame", {
+        Parent = track,
+        BackgroundColor3 = Colors.Text,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(0, TRACK_HEIGHT),
     }, {
         corner(4),
-        new("UIGradient", { Rotation = 90, Color = ColorSequence.new(rgb(242), rgb(165)) }),
-        new("UIStroke", { Color = rgb(26), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+        verticalGradient(Colors.FillTop, Colors.FillBottom),
+        create("UIStroke", {
+            Color = Colors.FillStroke,
+            Thickness = 2,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        }),
     })
-    local thumb = new("Frame", {
-        Parent = track, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = rgb(255), BorderSizePixel = 0,
-        Size = UDim2.fromOffset(THUMB, THUMB), ZIndex = 3,
-    }, {
-        new("UICorner", { CornerRadius = UDim.new(1, 0) }),
-        new("UIGradient", { Rotation = 0, Color = ColorSequence.new(rgb(235), rgb(187)) }),
-    })
-    local function set(f)
-        frac = math.clamp(f, 0, 1)
-        local cx = THUMB / 2 + frac * (TW - THUMB)
-        fill.Size = UDim2.fromOffset(cx, TH)
-        thumb.Position = UDim2.fromOffset(cx, TH / 2)
-        if onChange then onChange(min + (max - min) * frac) end
-    end
-    local hit = new("TextButton", {
-        Parent = track, BackgroundTransparency = 1, Text = "",
-        Position = UDim2.fromOffset(0, -10), Size = UDim2.new(1, 0, 1, 20), ZIndex = 4,
-    })
-    local sliding = false
-    local function fromInput(i)
-        local rel = (i.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X
-        set(rel)
-    end
-    hit.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-            sliding = true; fromInput(i)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(i)
-        if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-            fromInput(i)
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-            sliding = false
-        end
-    end)
-    set(frac)
-    return set
-end
 
-local function valueSlider(p, labelCy, label, valueText, frac, min, max, fmt)
-    text(p, label, BODY, 11, labelCy)
-    local val = text(p, valueText, BODY, 342, labelCy, Enum.TextXAlignment.Right, 150)
-    local first = true
-    slider(p, labelCy + 26, frac, fmt, min, max, function(v)
-        if first then first = false return end
-        val.Text = fmt(v)
-    end)
-end
-
-local openDropdown
-local DROP = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-local blockers = {}
-
-closeDropdowns = function()
-    if openDropdown then openDropdown.close() end
-end
-
-local function blockerFor(page)
-    if blockers[page] then return blockers[page] end
-    local b = new("TextButton", {
-        Parent = page, BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
-        Size = UDim2.fromScale(1, 1), ZIndex = 19, Visible = false,
-    })
-    b.Activated:Connect(closeDropdowns)
-    blockers[page] = b
-    return b
-end
-
-local function dropdown(p, cy, options, idx, onChange)
-    local OPT_H, X, Wd = 34, 11, 333
-    local page = p.Parent
-    local lbl = text(p, options[idx], BODY, 21, cy)
-    local chev = new("ImageLabel", {
-        Parent = p, BackgroundTransparency = 1, Image = IMG.chevron,
+    local thumb = create("Frame", {
+        Parent = track,
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromOffset(325.5, cy), Size = UDim2.fromOffset(19, 15),
-    })
-    local btn = new("TextButton", {
-        Parent = p, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 5,
-        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(X, cy), Size = UDim2.fromOffset(Wd, 40),
+        BackgroundColor3 = Colors.Text,
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(THUMB_SIZE, THUMB_SIZE),
+        ZIndex = 3,
+    }, {
+        create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+        create("UIGradient", { Color = ColorSequence.new(Colors.ThumbLeft, Colors.ThumbRight) }),
     })
 
-    local px, py = p.Position.X.Offset, p.Position.Y.Offset
-    local list = new("Frame", {
-        Parent = page, ZIndex = 20, ClipsDescendants = true, Visible = false, Active = true,
-        Position = UDim2.fromOffset(px + X, py + cy + ROW_H / 2 + 2), Size = UDim2.fromOffset(Wd, 0),
-        BackgroundColor3 = rgb(20), BorderSizePixel = 0,
-    }, { corner(6), new("UIStroke", { Color = rgb(34), Thickness = 2 }) })
-    local blocker = blockerFor(page)
+    local function render()
+        local thumbX = THUMB_SIZE / 2 + fraction * (SLIDER_WIDTH - THUMB_SIZE)
+        fill.Size = UDim2.fromOffset(thumbX, TRACK_HEIGHT)
+        thumb.Position = UDim2.fromOffset(thumbX, TRACK_HEIGHT / 2)
+    end
 
-    local optLabels = {}
-    local api = {}
+    local function setFromScreenX(screenX)
+        fraction = math.clamp((screenX - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+        render()
+        onChanged(fraction)
+    end
+
+    local hitbox = create("TextButton", {
+        Parent = track,
+        BackgroundTransparency = 1,
+        Text = "",
+        Position = UDim2.fromOffset(0, -10),
+        Size = UDim2.new(1, 0, 1, 20),
+        ZIndex = 4,
+    })
+
+    hitbox.InputBegan:Connect(function(input)
+        if isPress(input) then
+            activeSlider = setFromScreenX
+            setFromScreenX(input.Position.X)
+        end
+    end)
+
+    render()
+end
+
+local function createValueSlider(panel, options)
+    createLabel(panel, { Text = options.Label, X = 11, Y = options.Y })
+
+    local valueLabel = createLabel(panel, {
+        Text = options.Display,
+        X = 342,
+        Y = options.Y,
+        Width = 150,
+        Align = Enum.TextXAlignment.Right,
+    })
+
+    createSlider(panel, options.Y + 26, options.Fraction, function(fraction)
+        local value = options.Min + (options.Max - options.Min) * fraction
+        valueLabel.Text = math.round(value) .. (options.Suffix or "")
+    end)
+end
+
+local function createDropdown(panel, y, choices, selected, onChanged)
+    local OPTION_HEIGHT, LIST_X, LIST_WIDTH = 34, 11, 333
+    local page = panel.Parent
+    local blocker = Dropdowns.blockerFor(page)
     local isOpen = false
+    local optionLabels = {}
+    local dropdown = {}
 
-    local function refresh()
-        for i, l in ipairs(optLabels) do
-            l.TextColor3 = i == idx and rgb(255) or rgb(150)
+    local header = createLabel(panel, { Text = choices[selected], X = 21, Y = y })
+
+    local chevron = create("ImageLabel", {
+        Parent = panel,
+        BackgroundTransparency = 1,
+        Image = Images.Chevron,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(325.5, y),
+        Size = UDim2.fromOffset(19, 15),
+    })
+
+    local list = create("Frame", {
+        Parent = page,
+        Position = UDim2.fromOffset(
+            panel.Position.X.Offset + LIST_X,
+            panel.Position.Y.Offset + y + ROW_HEIGHT / 2 + 2
+        ),
+        Size = UDim2.fromOffset(LIST_WIDTH, 0),
+        BackgroundColor3 = Colors.List,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Active = true,
+        Visible = false,
+        ZIndex = 20,
+    }, { corner(6), create("UIStroke", { Color = Colors.ListStroke, Thickness = 2 }) })
+
+    local function highlightSelected()
+        for index, label in ipairs(optionLabels) do
+            label.TextColor3 = index == selected and Colors.Text or Colors.OptionInactive
         end
     end
 
-    function api.close()
-        if not isOpen then return end
+    function dropdown.close()
+        if not isOpen then
+            return
+        end
+
         isOpen = false
-        if openDropdown == api then openDropdown = nil end
         blocker.Visible = false
-        tween(chev, DROP, { Rotation = 0 })
-        tween(list, DROP, { Size = UDim2.fromOffset(Wd, 0) }).Completed:Connect(function()
-            if not isOpen then list.Visible = false end
+
+        if Dropdowns.Open == dropdown then
+            Dropdowns.Open = nil
+        end
+
+        tween(chevron, Tweens.Drop, { Rotation = 0 })
+        tween(list, Tweens.Drop, { Size = UDim2.fromOffset(LIST_WIDTH, 0) }).Completed:Connect(function()
+            if not isOpen then
+                list.Visible = false
+            end
         end)
     end
-    function api.open()
-        if openDropdown and openDropdown ~= api then openDropdown.close() end
-        openDropdown = api
+
+    function dropdown.open()
+        Dropdowns.closeOpen()
+        Dropdowns.Open = dropdown
+
         isOpen = true
         blocker.Visible = true
         list.Visible = true
-        refresh()
-        tween(chev, DROP, { Rotation = 180 })
-        tween(list, DROP, { Size = UDim2.fromOffset(Wd, #options * OPT_H + 8) })
+        highlightSelected()
+
+        tween(chevron, Tweens.Drop, { Rotation = 180 })
+        tween(list, Tweens.Drop, { Size = UDim2.fromOffset(LIST_WIDTH, #choices * OPTION_HEIGHT + 8) })
     end
 
-    for i, opt in ipairs(options) do
-        local row = new("TextButton", {
-            Parent = list, ZIndex = 21, AutoButtonColor = false, Text = "",
-            Position = UDim2.fromOffset(4, 4 + (i - 1) * OPT_H), Size = UDim2.fromOffset(Wd - 8, OPT_H),
-            BackgroundColor3 = rgb(32), BackgroundTransparency = 1, BorderSizePixel = 0,
+    for index, choice in ipairs(choices) do
+        local option = create("TextButton", {
+            Parent = list,
+            AutoButtonColor = false,
+            Text = "",
+            Position = UDim2.fromOffset(4, 4 + (index - 1) * OPTION_HEIGHT),
+            Size = UDim2.fromOffset(LIST_WIDTH - 8, OPTION_HEIGHT),
+            BackgroundColor3 = Colors.OptionHover,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = 21,
         }, { corner(4) })
-        local l = text(row, opt, BODY, 10, OPT_H / 2, nil, Wd - 28)
-        l.ZIndex = 22
-        optLabels[i] = l
-        row.MouseEnter:Connect(function() tween(row, FADE, { BackgroundTransparency = 0 }) end)
-        row.MouseLeave:Connect(function() tween(row, FADE, { BackgroundTransparency = 1 }) end)
-        row.Activated:Connect(function()
-            idx = i
-            lbl.Text = opt
-            refresh()
-            api.close()
-            if onChange then onChange(opt) end
+
+        optionLabels[index] = createLabel(option, {
+            Text = choice,
+            X = 10,
+            Y = OPTION_HEIGHT / 2,
+            Width = LIST_WIDTH - 28,
+            ZIndex = 22,
+        })
+
+        option.MouseEnter:Connect(function()
+            tween(option, Tweens.Fade, { BackgroundTransparency = 0 })
+        end)
+
+        option.MouseLeave:Connect(function()
+            tween(option, Tweens.Fade, { BackgroundTransparency = 1 })
+        end)
+
+        option.Activated:Connect(function()
+            selected = index
+            header.Text = choice
+            dropdown.close()
+
+            if onChanged then
+                onChanged(choice)
+            end
         end)
     end
 
-    btn.Activated:Connect(function()
-        if isOpen then api.close() else api.open() end
+    local hitbox = createHitbox(panel, UDim2.fromOffset(LIST_X, y), UDim2.fromOffset(LIST_WIDTH, 40))
+    hitbox.Activated:Connect(function()
+        if isOpen then
+            dropdown.close()
+        else
+            dropdown.open()
+        end
     end)
-    return api
+
+    return dropdown
 end
 
-local combat = pages[1]
-local deg = utf8.char(176)
+local FEATURE_PANELS = {
+    { Column = "Left", Y = 0, Height = 72, Row = 51, Titles = { { "silent aim", 83 }, { "aimbot", 241, Colors.InactiveTitle } } },
+    { Column = "Left", Y = 83, Height = 69, Row = 48, Titles = { { "triggerbot", 164 } } },
+    { Column = "Left", Y = 162, Height = 69, Row = 47, Titles = { { "flickbot", 164 } }, Label = "enabled" },
+    { Column = "Right", Y = 0, Height = 69, Row = 47, Titles = { { "auto katana block", 165 } }, Keybind = false },
+    { Column = "Right", Y = 78, Height = 69, Row = 47, Titles = { { "ragebot", 165 } } },
+    { Column = "Right", Y = 157, Height = 75, Row = 53, Titles = { { "translocate", 163 } } },
+}
 
-do
-    local p = panel(combat, LEFT_X, 0, 72)
-    title(p, "silent aim", 83, 13)
-    title(p, "aimbot", 241, 13, rgb(183))
-    featureRow(p, 51)
-end
-do
-    local p = panel(combat, LEFT_X, 83, 69)
-    title(p, "triggerbot", 164, 13)
-    featureRow(p, 48)
-end
-do
-    local p = panel(combat, LEFT_X, 162, 69)
-    title(p, "flickbot", 164, 13)
-    featureRow(p, 47, "enabled")
-end
+local function buildCombatPage(page)
+    for _, definition in ipairs(FEATURE_PANELS) do
+        local panel = createPanel(page, definition.Column, definition.Y, definition.Height)
 
-do
-    local p = panel(combat, RIGHT_X, 0, 69)
-    title(p, "auto katana block", 165, 13)
-    checkbox(p, 10, 47, false)
-    text(p, "enable", BODY, 43, 47)
-end
-do
-    local p = panel(combat, RIGHT_X, 78, 69)
-    title(p, "ragebot", 165, 13)
-    featureRow(p, 47)
-end
-do
-    local p = panel(combat, RIGHT_X, 157, 75)
-    title(p, "translocate", 163, 13)
-    featureRow(p, 53)
-end
-do
-    local p = panel(combat, RIGHT_X, 241, 485)
-    title(p, "anti aim", 164, 13)
-    checkbox(p, 11, 47, true)
-    text(p, "enable", BODY, 43, 47)
+        for _, titleDefinition in ipairs(definition.Titles) do
+            createTitle(panel, titleDefinition[1], titleDefinition[2], titleDefinition[3])
+        end
 
-    text(p, "pitch", BODY, 11, 77)
-    dropdown(p, 109, { "jitter", "up", "down", "zero", "random" }, 1)
-    valueSlider(p, 147, "pitch offset", "0", 0.432, -89, 89,
-        function(v) return tostring(math.floor(v + 0.5)) end)
-    valueSlider(p, 202, "pitch angle", "0" .. deg, 0.574, -180, 180,
-        function(v) return math.floor(v + 0.5) .. deg end)
+        createToggleRow(panel, definition.Row, {
+            Label = definition.Label,
+            Keybind = definition.Keybind,
+        })
+    end
 
-    text(p, "yaw", BODY, 11, 257)
-    dropdown(p, 289, { "jitter", "spin", "backwards", "random" }, 1)
-    valueSlider(p, 327, "jitter rate", "20 Hz", 0.309, 1, 60,
-        function(v) return math.floor(v + 0.5) .. " Hz" end)
-    valueSlider(p, 382, "spin speed", "1440" .. deg .. "/s", 1, 0, 1440,
-        function(v) return math.floor(v + 0.5) .. deg .. "/s" end)
-    valueSlider(p, 437, "yaw angle", "180" .. deg, 1, 0, 180,
-        function(v) return math.floor(v + 0.5) .. deg end)
+    local antiAim = createPanel(page, "Right", 241, 485)
+    createTitle(antiAim, "anti aim", 164)
+    createToggleRow(antiAim, 47, { CheckboxX = 11, Enabled = true, Keybind = false })
+
+    createLabel(antiAim, { Text = "pitch", X = 11, Y = 77 })
+    createDropdown(antiAim, 109, { "jitter", "up", "down", "zero", "random" }, 1)
+    createValueSlider(antiAim, { Label = "pitch offset", Y = 147, Display = "0", Fraction = 0.432, Min = -89, Max = 89 })
+    createValueSlider(antiAim, { Label = "pitch angle", Y = 202, Display = "0" .. DEGREE, Fraction = 0.574, Min = -180, Max = 180, Suffix = DEGREE })
+
+    createLabel(antiAim, { Text = "yaw", X = 11, Y = 257 })
+    createDropdown(antiAim, 289, { "jitter", "spin", "backwards", "random" }, 1)
+    createValueSlider(antiAim, { Label = "jitter rate", Y = 327, Display = "20 Hz", Fraction = 0.309, Min = 1, Max = 60, Suffix = " Hz" })
+    createValueSlider(antiAim, { Label = "spin speed", Y = 382, Display = "1440" .. DEGREE .. "/s", Fraction = 1, Min = 0, Max = 1440, Suffix = DEGREE .. "/s" })
+    createValueSlider(antiAim, { Label = "yaw angle", Y = 437, Display = "180" .. DEGREE, Fraction = 1, Min = 0, Max = 180, Suffix = DEGREE })
 end
 
-local toggle = new("ImageButton", {
-    Parent = gui,
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale((225 + 56) / REF_W, (622 + 55) / REF_H),
-    Size = UDim2.fromOffset(112, 110),
-    BackgroundColor3 = rgb(14), BorderSizePixel = 0, AutoButtonColor = false,
-}, { corner(18) })
-scaler(toggle)
-new("ImageLabel", {
-    Parent = toggle, BackgroundTransparency = 1, Image = IMG.logo,
-    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(96, 61),
-})
-toggle.Activated:Connect(function() main.Visible = not main.Visible end)
-draggable(toggle, toggle)
+local function setWindowVisible(visible)
+    window.Visible = visible
 
-UserInputService.InputBegan:Connect(function(i, gp)
-    if not gp and i.KeyCode == Enum.KeyCode.RightShift then main.Visible = not main.Visible end
+    if not visible then
+        Dropdowns.closeOpen()
+    end
+end
+
+local function buildToggleButton()
+    local button = create("ImageButton", {
+        Parent = screenGui,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(281 / REFERENCE_WIDTH, 677 / REFERENCE_HEIGHT),
+        Size = UDim2.fromOffset(112, 110),
+        BackgroundColor3 = Colors.Content,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+    }, { corner(18) })
+    applyReferenceScale(button)
+
+    create("ImageLabel", {
+        Parent = button,
+        BackgroundTransparency = 1,
+        Image = Images.Logo,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(96, 61),
+    })
+
+    local drag = makeDraggable(button, button)
+
+    button.Activated:Connect(function()
+        if not drag.Moved then
+            setWindowVisible(not window.Visible)
+        end
+    end)
+end
+
+connect(UserInputService.InputBegan, function(input, gameProcessed)
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then
+        return
+    end
+
+    if pendingKeybind then
+        local key = input.KeyCode ~= Enum.KeyCode.Escape and input.KeyCode.Name or nil
+        pendingKeybind:SetAttribute("Key", key)
+        pendingKeybind.Text = key or "None"
+        pendingKeybind = nil
+        return
+    end
+
+    if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
+        setWindowVisible(not window.Visible)
+    end
 end)
 
-return gui
+buildStatusBar()
+local pages = buildTabs()
+buildCombatPage(pages[1])
+buildToggleButton()
+
+environment.ElisiumUnload = function()
+    for _, connection in ipairs(connections) do
+        connection:Disconnect()
+    end
+
+    table.clear(connections)
+    screenGui:Destroy()
+    environment.ElisiumUnload = nil
+end
+
+return screenGui
